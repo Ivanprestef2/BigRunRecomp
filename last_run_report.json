@@ -1,0 +1,84 @@
+{
+  "reason": "atexit",
+  "timestamp": "2026-12-23T08:49:32Z",
+  "build": {"game": "Big Run", "version": "0.1.0", "pe_timestamp": 0},
+  "os": {"platform": "Linux", "version": "7.0.0-58-generic", "arch": "x86_64", "cpu_brand": "AMD EPYC 9D25 126-Core Processor               "},
+  "sdl": {"compiled": "3.4.10", "linked": "3.4.10", "video_driver": "(none)", "audio_driver": "(none)"},
+  "modules": [
+    {"base": 95639488548864, "path": "(main)"},
+    {"base": 137186181193728, "path": "linux-vdso.so.1"},
+    {"base": 137186180161536, "path": "/lib/x86_64-linux-gnu/libm.so.6"},
+    {"base": 137186179608576, "path": "/lib/x86_64-linux-gnu/libGL.so.1"},
+    {"base": 137186178772992, "path": "/lib/x86_64-linux-gnu/libfreetype.so.6"},
+    {"base": 137186177671168, "path": "/lib/x86_64-linux-gnu/libharfbuzz.so.0"},
+    {"base": 137186175057920, "path": "/lib/x86_64-linux-gnu/libstdc++.so.6"},
+    {"base": 137186174861312, "path": "/lib/x86_64-linux-gnu/libgcc_s.so.1"},
+    {"base": 137186172686336, "path": "/lib/x86_64-linux-gnu/libc.so.6"},
+    {"base": 137186181201920, "path": "/lib64/ld-linux-x86-64.so.2"},
+    {"base": 137186171932672, "path": "/lib/x86_64-linux-gnu/libGLdispatch.so.0"},
+    {"base": 137186171723776, "path": "/lib/x86_64-linux-gnu/libGLX.so.0"},
+    {"base": 137186171609088, "path": "/lib/x86_64-linux-gnu/libz.so.1"},
+    {"base": 137186171527168, "path": "/lib/x86_64-linux-gnu/libbz2.so.1.0"},
+    {"base": 137186171289600, "path": "/lib/x86_64-linux-gnu/libpng16.so.16"},
+    {"base": 137186171232256, "path": "/lib/x86_64-linux-gnu/libbrotlidec.so.1"},
+    {"base": 137186169884672, "path": "/lib/x86_64-linux-gnu/libglib-2.0.so.0"},
+    {"base": 137186169729024, "path": "/lib/x86_64-linux-gnu/libgraphite2.so.3"},
+    {"base": 137186168426496, "path": "/lib/x86_64-linux-gnu/libX11.so.6"},
+    {"base": 137186168274944, "path": "/lib/x86_64-linux-gnu/libbrotlicommon.so.1"},
+    {"base": 137186167644160, "path": "/lib/x86_64-linux-gnu/libpcre2-8.so.0"},
+    {"base": 137186167476224, "path": "/lib/x86_64-linux-gnu/libxcb.so.1"},
+    {"base": 137186167451648, "path": "/lib/x86_64-linux-gnu/libXau.so.6"},
+    {"base": 137186167418880, "path": "/lib/x86_64-linux-gnu/libXdmcp.so.6"},
+    {"base": 137186167320576, "path": "/lib/x86_64-linux-gnu/libbsd.so.0"},
+    {"base": 137186167259136, "path": "/lib/x86_64-linux-gnu/libmd.so.0"}
+  ],
+  "breadcrumbs": {"write_idx": 1, "events": [
+    {"t_ms": 0, "msg": "host_report: Big Run 0.1.0"}
+  ]},
+  "seh": null,
+  "status": {
+    "frame": 0,
+    "main_cycles": 0,
+    "trace_write_idx": 0,
+    "dbpb_write_idx": 0
+  },
+  "cpu": {
+    "A": 0, "X": 0, "Y": 0, "S": 0, "D": 0,
+    "DB": 0, "PB": 0, "P": 0,
+    "m_flag": 0, "x_flag": 0, "emulation": 0
+  },
+  "wram": {
+    "GameMode_0100": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    "DP_0080": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    "DP_low_0000": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    "sprite_type_009E": [0,0,0,0,0,0,0,0,0,0,0,0],
+    "sprite_status_14C8": [0,0,0,0,0,0,0,0,0,0,0,0],
+    "player_state_1925": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    "init_sig_7F8000": [0,0,0,0]
+  },
+  "recomp_stack": {
+    "top": 0,
+    "last_func": "(none)",
+    "frames": []
+  },
+  "stack_balance": [],
+  "stack_balance_disabled": true,
+  "unresolved_abandons": {
+    "total_hits": 0,
+    "distinct_sites": 0,
+    "overflowed_hits": 0,
+    "sites": [
+    ]
+  },
+  "dispatch_log": {"disabled":true,"total":0,"shown":0,"events":[]},
+  "ppu_frames": {"disabled":true,"snaps":[]},
+  "wram_probes": {"disabled":true},
+  "dma_events": {"disabled":true,"events":[]},
+  "execution_share": {"frame": 0, "interp_insns": 0, "interp_cycles": 0, "cpu_cycles": 0, "master_cycles": 0, "interp_cycle_pct": 0.0000, "aot_cycle_pct": 0.0000, "native_cycles": 0, "scpu_idle_replayed_cycles": 0, "sa1_interp_insns": 0, "sa1_interp_cycles": 0, "native_resumes": 0},
+  "execution_physical": {"cpu_cycles": 0, "accounted_cycles": 0, "guest_position_cycles": 0, "idle_cycle_pct": 0.0000, "rounding_excess": 0, "clock_rebases": 0, "untracked_clock_rebases": 0},
+  "trace_recent": {"disabled": true},
+  "dbpb_recent": {"disabled": true},
+  "scoped_tripwire": {"disabled": true},
+  "px_tripwire": {"disabled": true},
+  "threads": []
+}

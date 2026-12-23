@@ -1,0 +1,31 @@
+diff --git a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/imgui/launcher_imgui.cpp
+index b73719d..9f0c7ea 100644
+--- a/src/common/backends/imgui/launcher_imgui.cpp
++++ b/src/common/backends/imgui/launcher_imgui.cpp
+@@ -18176,7 +18176,12 @@ void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logic
+         const float right = ImGui::GetWindowContentRegionMax().x;
+         const float y = hdr_top + px(6.0f);
+         if (m->view == LNG_VIEW_DASHBOARD) {
+-            const int count = 1 + (m->mods ? 1 : 0) +
++            /* BigRunRecomp: no Mods button -- this title ships no mods
++             * and the empty page only confuses (patches/
++             * recomp-ui-hide-mods-ui.patch in the title repo). The mod
++             * loader/provider stay wired; only the dashboard entry is
++             * hidden, error paths can still open the page. */
++            const int count = 1 +
+                               (launcher_model_custom_content_available(m) ? 1 : 0) +
+                               (m->has_assist_tools ? 1 : 0) +
+                               ((m->credits_text && m->credits_text[0]) ? 1 : 0);
+@@ -18187,12 +18192,6 @@ void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logic
+             ImGui::SetCursorPos(ImVec2(right - total, y));
+             if (ImGui::Button(ui_text("Settings"), ImVec2(w, px(34))))
+                 launcher_model_set_view(m, LNG_VIEW_SETTINGS);
+-            if (m->mods) {
+-                ImGui::SameLine(0, gap);
+-                if (rui_mods_button(launcher_model_can_open_mods(m),
+-                                    ui_text("Mods"), ImVec2(w, px(34))))
+-                    launcher_model_set_view(m, LNG_VIEW_MODS);
+-            }
+             if (launcher_model_custom_content_available(m)) {
+                 ImGui::SameLine(0, gap);
+                 if (ImGui::Button(ui_text("Custom Content"), ImVec2(content_w, px(34))))

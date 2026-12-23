@@ -1,0 +1,326 @@
+# Progressive symbol map for Big Run.
+#
+# Each [[func]] names an address the analyzer should treat as a function.
+# Set emit = true to promote one into ahead-of-time codegen; leave it false
+# to keep it interpreted. tools/regen.sh syncs labels and tier choices into
+# each recomp/bankNN.cfg; only emit=true adds a func/funcs.h declaration.
+# Do not hand-edit the generated blocks in the bank configs.
+
+[[func]]
+name = "I_RESET"
+addr = "8000"
+bank = 0
+emit = false
+note = "Emulation RESET vector ($FFFC)"
+
+[[func]]
+name = "I_NMI"
+addr = "b032"
+bank = 0
+emit = false
+note = "Native NMI vector ($FFEA)"
+
+# Landings goto observados en cobertura ruta2 (2026-12-22): fronteras
+# de funcion declaradas para que el analizador pueda promoverlos AOT
+# si son seguros; el analisis decide elegibilidad.
+
+[[func]]
+name = "L_00932C"
+addr = "932c"
+bank = 0
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_00939F"
+addr = "939f"
+bank = 0
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_0093A8"
+addr = "93a8"
+bank = 0
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_0093D6"
+addr = "93d6"
+bank = 0
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_0093DF"
+addr = "93df"
+bank = 0
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_00940D"
+addr = "940d"
+bank = 0
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_009416"
+addr = "9416"
+bank = 0
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_009444"
+addr = "9444"
+bank = 0
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_00944D"
+addr = "944d"
+bank = 0
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_00947B"
+addr = "947b"
+bank = 0
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_009484"
+addr = "9484"
+bank = 0
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_0094B5"
+addr = "94b5"
+bank = 0
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_01A827"
+addr = "a827"
+bank = 1
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_01A837"
+addr = "a837"
+bank = 1
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_01A98D"
+addr = "a98d"
+bank = 1
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_01AADB"
+addr = "aadb"
+bank = 1
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_01AB68"
+addr = "ab68"
+bank = 1
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_01AEB8"
+addr = "aeb8"
+bank = 1
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_01B0C9"
+addr = "b0c9"
+bank = 1
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_01B0D9"
+addr = "b0d9"
+bank = 1
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_01B1AA"
+addr = "b1aa"
+bank = 1
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_01B203"
+addr = "b203"
+bank = 1
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_01B21E"
+addr = "b21e"
+bank = 1
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_01B7F4"
+addr = "b7f4"
+bank = 1
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_01B88F"
+addr = "b88f"
+bank = 1
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_01BA3A"
+addr = "ba3a"
+bank = 1
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_01BA49"
+addr = "ba49"
+bank = 1
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_01C304"
+addr = "c304"
+bank = 1
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_01C314"
+addr = "c314"
+bank = 1
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_01C3A9"
+addr = "c3a9"
+bank = 1
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_01C3C4"
+addr = "c3c4"
+bank = 1
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_01C46C"
+addr = "c46c"
+bank = 1
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_0392A1"
+addr = "92a1"
+bank = 3
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_0393E3"
+addr = "93e3"
+bank = 3
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_0393EE"
+addr = "93ee"
+bank = 3
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_039403"
+addr = "9403"
+bank = 3
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_03942B"
+addr = "942b"
+bank = 3
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_03945D"
+addr = "945d"
+bank = 3
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_03A0B9"
+addr = "a0b9"
+bank = 3
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_03A0D0"
+addr = "a0d0"
+bank = 3
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_03A0FC"
+addr = "a0fc"
+bank = 3
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_03A122"
+addr = "a122"
+bank = 3
+emit = true
+note = "landing observado en cobertura ruta2"
+
+[[func]]
+name = "L_03A14A"
+addr = "a14a"
+bank = 3
+emit = true
+note = "landing observado en cobertura ruta2"

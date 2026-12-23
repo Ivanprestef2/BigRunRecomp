@@ -1,0 +1,44 @@
+diff --git a/runner/src/desktop/host_main.c b/runner/src/desktop/host_main.c
+--- a/runner/src/desktop/host_main.c
++++ b/runner/src/desktop/host_main.c
+@@ -3161,6 +3169,20 @@ static void HostWaitForAudioProducer(void) {
+       g_audio_consumer_stalled = false;
+       return;
+     }
++    if (queued > HOST_AUDIO_HIGH_WATER * 2u) {
++      /* BigRunRecomp (Android y PC): en pantallas de carga/mapa el
++       * guest corre por encima de tiempo real y llena la cola;
++       * esperar al consumidor aqui frenaba el guest despues de la
++       * carga y los bajones se repetian (en PC poco potentes igual).
++       * Backlog >256 ms = audio viejo: se descarta y la entrega
++       * rearranca con su colchon, sin tocar el ritmo guest. */
++      ResetAudioTimeline();
++      g_audio_consumer_stalled = false;
++#if SNESRECOMP_SDL3
++      SDL_Log("BigRunRecomp perf: evento=carga_backlog_audio_descartado queued=%u", queued);
++#endif
++      return;
++    }
+     /* Callbacks may run without consuming native PCM (a stopped stream).
+      * Only FIFO progress rearms a stalled producer. */
+     if (g_audio_consumer_stalled && read == g_audio_stalled_read) return;
+@@ -5826,6 +5848,19 @@ error_reading:;
+     if (pause_audio != audiopaused) {
+       audiopaused = pause_audio;
+       SetAudioPaused(audiopaused);
++      if (!audiopaused) {
++        /* BigRunRecomp (Android y PC): al reanudar tras pausa, la
++         * cola de audio quedaba llena (~128 ms) y el productor esperaba
++         * al consumidor en cada frame: bajones tras pausa->continuar
++         * con juego/audio lentos. Cola y reloj de pacing parten de
++         * cero; el ritmo guest no cambia, solo se descarta el backlog
++         * de la pausa. */
++        ResetAudioTimeline();
++        g_reset_clock = true;
++        SDL_Log("BigRunRecomp perf: evento=reanudar cola_audio_y_reloj_reseteados");
++      } else {
++        SDL_Log("BigRunRecomp perf: evento=pausa");
++      }
+     }
+     SyncPresentationVSync(capture_mode, &last_turbo, &last_turbo_present,
+         &last_vsync_interval, &next_vsync_check);

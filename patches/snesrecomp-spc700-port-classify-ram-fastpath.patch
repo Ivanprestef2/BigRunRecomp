@@ -1,0 +1,236 @@
+diff --git a/runner/src/snes/spc.c b/runner/src/snes/spc.c
+index 0de4085..b6ab778 100644
+--- a/runner/src/snes/spc.c
++++ b/runner/src/snes/spc.c
+@@ -125,6 +125,21 @@ static uint8_t spc_hwCycle(const Spc* spc, uint8_t idx) {
+   return idx < 8 ? kAccessCycle[kAccessRow[spc->op]][idx] : idx;
+ }
+ 
++/* Plain-RAM fast path: outside the I/O page and the boot ROM, a read is
++ * ram[adr] and a write is ram[adr] = val (apu_cpuWrite's mirror store),
++ * provided the per-clock S-DSP is not stepping through this RAM
++ * (dsp_usesClock: then apu_cpuRead/Write must advance it to the access
++ * cycle first). The native-mix DSP reads RAM only at span boundaries the
++ * APU driver already orders around whole opcodes. */
++static int s_ram_fastpath = -1;
++static bool spc_plain_ram(Spc* spc, uint16_t adr) {
++  if (s_ram_fastpath < 0)
++    s_ram_fastpath = getenv("SNESRECOMP_NO_SPC_RAM_FASTPATH") == NULL;
++  return s_ram_fastpath && (adr < 0xf0 || adr > 0xff) &&
++         !(spc->apu->romReadable && adr >= 0xffc0) &&
++         !dsp_usesClock(spc->apu->dsp);
++}
++
+ static uint8_t spc_read(Spc* spc, uint16_t adr) {
+   uint8_t cycle = spc_hwCycle(spc, spc->busIdx++);
+   if (spc->dry) {
+@@ -136,6 +151,7 @@ static uint8_t spc_read(Spc* spc, uint16_t adr) {
+     return apu_cpuRead(spc->apu, adr);  /* plain memory: no side effect */
+   }
+   spc->accessCycle = cycle;
++  if (spc_plain_ram(spc, adr)) return spc->apu->ram[adr];
+   return apu_cpuRead(spc->apu, adr);
+ }
+ 
+@@ -146,6 +162,7 @@ static void spc_write(Spc* spc, uint16_t adr, uint8_t val) {
+       spc->dryLastPort = (int8_t)spc->accessCycle;
+     return;
+   }
++  if (spc_plain_ram(spc, adr)) { spc->apu->ram[adr] = val; return; }
+   apu_cpuWrite(spc->apu, adr, val);
+ }
+ 
+@@ -220,14 +237,147 @@ int spc_probePortCycle(Spc* spc) {
+   return last;
+ }
+ 
++/* Addressing-mode classes for spc_might_access_port. NONE1/2/3 = no data
++ * access (implied/imm/rel/call/jmp abs), suffix is the instruction length;
++ * DP3/DPX3 = dp/dpx plus a rel byte; DPWORD = dp word (low+high). */
++enum {
++  SPC_AM_NONE1, SPC_AM_NONE2, SPC_AM_NONE3, SPC_AM_DP, SPC_AM_DPX, SPC_AM_DPY,
++  SPC_AM_ABS, SPC_AM_ABX, SPC_AM_ABY, SPC_AM_IND, SPC_AM_IDX, SPC_AM_IDY,
++  SPC_AM_DPDP, SPC_AM_DPIMM, SPC_AM_INDIND, SPC_AM_ABSBIT, SPC_AM_DP3,
++  SPC_AM_DPX3, SPC_AM_DPWORD, SPC_AM_IAX
++};
++static const uint8_t kSpcAddrMode[256] = {
++  SPC_AM_NONE1, SPC_AM_NONE1, SPC_AM_DP, SPC_AM_DP3, SPC_AM_DP, SPC_AM_ABS, SPC_AM_IND, SPC_AM_IDX,
++  SPC_AM_NONE2, SPC_AM_DPDP, SPC_AM_ABSBIT, SPC_AM_DP, SPC_AM_ABS, SPC_AM_NONE1, SPC_AM_ABS, SPC_AM_NONE1,
++  SPC_AM_NONE2, SPC_AM_NONE1, SPC_AM_DP, SPC_AM_DP3, SPC_AM_DPX, SPC_AM_ABX, SPC_AM_ABY, SPC_AM_IDY,
++  SPC_AM_DPIMM, SPC_AM_INDIND, SPC_AM_DPWORD, SPC_AM_DPX, SPC_AM_NONE1, SPC_AM_NONE1, SPC_AM_ABS, SPC_AM_IAX,
++  SPC_AM_NONE1, SPC_AM_NONE1, SPC_AM_DP, SPC_AM_DP3, SPC_AM_DP, SPC_AM_ABS, SPC_AM_IND, SPC_AM_IDX,
++  SPC_AM_NONE2, SPC_AM_DPDP, SPC_AM_ABSBIT, SPC_AM_DP, SPC_AM_ABS, SPC_AM_NONE1, SPC_AM_DP3, SPC_AM_NONE2,
++  SPC_AM_NONE2, SPC_AM_NONE1, SPC_AM_DP, SPC_AM_DP3, SPC_AM_DPX, SPC_AM_ABX, SPC_AM_ABY, SPC_AM_IDY,
++  SPC_AM_DPIMM, SPC_AM_INDIND, SPC_AM_DPWORD, SPC_AM_DPX, SPC_AM_NONE1, SPC_AM_NONE1, SPC_AM_DP, SPC_AM_NONE3,
++  SPC_AM_NONE1, SPC_AM_NONE1, SPC_AM_DP, SPC_AM_DP3, SPC_AM_DP, SPC_AM_ABS, SPC_AM_IND, SPC_AM_IDX,
++  SPC_AM_NONE2, SPC_AM_DPDP, SPC_AM_ABSBIT, SPC_AM_DP, SPC_AM_ABS, SPC_AM_NONE1, SPC_AM_ABS, SPC_AM_NONE2,
++  SPC_AM_NONE2, SPC_AM_NONE1, SPC_AM_DP, SPC_AM_DP3, SPC_AM_DPX, SPC_AM_ABX, SPC_AM_ABY, SPC_AM_IDY,
++  SPC_AM_DPIMM, SPC_AM_INDIND, SPC_AM_DPWORD, SPC_AM_DPX, SPC_AM_NONE1, SPC_AM_NONE1, SPC_AM_DP, SPC_AM_NONE1,
++  SPC_AM_NONE1, SPC_AM_NONE1, SPC_AM_DP, SPC_AM_DP3, SPC_AM_DP, SPC_AM_ABS, SPC_AM_IND, SPC_AM_IDX,
++  SPC_AM_NONE2, SPC_AM_DPDP, SPC_AM_ABSBIT, SPC_AM_DP, SPC_AM_ABS, SPC_AM_NONE1, SPC_AM_DP3, SPC_AM_NONE1,
++  SPC_AM_NONE2, SPC_AM_NONE1, SPC_AM_DP, SPC_AM_DP3, SPC_AM_DPX, SPC_AM_ABX, SPC_AM_ABY, SPC_AM_IDY,
++  SPC_AM_DPIMM, SPC_AM_INDIND, SPC_AM_DPWORD, SPC_AM_DPX, SPC_AM_NONE1, SPC_AM_NONE1, SPC_AM_DP, SPC_AM_NONE1,
++  SPC_AM_NONE1, SPC_AM_NONE1, SPC_AM_DP, SPC_AM_DP3, SPC_AM_DP, SPC_AM_ABS, SPC_AM_IND, SPC_AM_IDX,
++  SPC_AM_NONE2, SPC_AM_DPDP, SPC_AM_ABSBIT, SPC_AM_DP, SPC_AM_ABS, SPC_AM_NONE2, SPC_AM_NONE1, SPC_AM_DPIMM,
++  SPC_AM_NONE2, SPC_AM_NONE1, SPC_AM_DP, SPC_AM_DP3, SPC_AM_DPX, SPC_AM_ABX, SPC_AM_ABY, SPC_AM_IDY,
++  SPC_AM_DPIMM, SPC_AM_INDIND, SPC_AM_DPWORD, SPC_AM_DPX, SPC_AM_NONE1, SPC_AM_NONE1, SPC_AM_NONE1, SPC_AM_NONE1,
++  SPC_AM_NONE1, SPC_AM_NONE1, SPC_AM_DP, SPC_AM_DP3, SPC_AM_DP, SPC_AM_ABS, SPC_AM_IND, SPC_AM_IDX,
++  SPC_AM_NONE2, SPC_AM_DPDP, SPC_AM_ABSBIT, SPC_AM_DP, SPC_AM_ABS, SPC_AM_NONE2, SPC_AM_NONE1, SPC_AM_IND,
++  SPC_AM_NONE2, SPC_AM_NONE1, SPC_AM_DP, SPC_AM_DP3, SPC_AM_DPX, SPC_AM_ABX, SPC_AM_ABY, SPC_AM_IDY,
++  SPC_AM_DPIMM, SPC_AM_INDIND, SPC_AM_DPWORD, SPC_AM_DPX, SPC_AM_NONE1, SPC_AM_NONE1, SPC_AM_NONE1, SPC_AM_IND,
++  SPC_AM_NONE1, SPC_AM_NONE1, SPC_AM_DP, SPC_AM_DP3, SPC_AM_DP, SPC_AM_ABS, SPC_AM_IND, SPC_AM_IDX,
++  SPC_AM_NONE2, SPC_AM_ABS, SPC_AM_ABSBIT, SPC_AM_DP, SPC_AM_ABS, SPC_AM_NONE2, SPC_AM_NONE1, SPC_AM_NONE1,
++  SPC_AM_NONE2, SPC_AM_NONE1, SPC_AM_DP, SPC_AM_DP3, SPC_AM_DPX, SPC_AM_ABX, SPC_AM_ABY, SPC_AM_IDY,
++  SPC_AM_DP, SPC_AM_DPY, SPC_AM_DPWORD, SPC_AM_DPX, SPC_AM_NONE1, SPC_AM_NONE1, SPC_AM_DPX3, SPC_AM_NONE1,
++  SPC_AM_NONE1, SPC_AM_NONE1, SPC_AM_DP, SPC_AM_DP3, SPC_AM_DP, SPC_AM_ABS, SPC_AM_IND, SPC_AM_IDX,
++  SPC_AM_NONE2, SPC_AM_ABS, SPC_AM_ABSBIT, SPC_AM_DP, SPC_AM_ABS, SPC_AM_NONE1, SPC_AM_NONE1, SPC_AM_NONE1,
++  SPC_AM_NONE2, SPC_AM_NONE1, SPC_AM_DP, SPC_AM_DP3, SPC_AM_DPX, SPC_AM_ABX, SPC_AM_ABY, SPC_AM_IDY,
++  SPC_AM_DP, SPC_AM_DPY, SPC_AM_DPDP, SPC_AM_DPX, SPC_AM_NONE1, SPC_AM_NONE1, SPC_AM_NONE2, SPC_AM_NONE1,
++};
++static const uint8_t kSpcModeLen[] = {
++  [SPC_AM_NONE1] = 1, [SPC_AM_NONE2] = 2, [SPC_AM_NONE3] = 3,
++  [SPC_AM_DP] = 2, [SPC_AM_DPX] = 2, [SPC_AM_DPY] = 2,
++  [SPC_AM_ABS] = 3, [SPC_AM_ABX] = 3, [SPC_AM_ABY] = 3,
++  [SPC_AM_IND] = 1, [SPC_AM_IDX] = 2, [SPC_AM_IDY] = 2,
++  [SPC_AM_DPDP] = 3, [SPC_AM_DPIMM] = 3, [SPC_AM_INDIND] = 1,
++  [SPC_AM_ABSBIT] = 3, [SPC_AM_DP3] = 3, [SPC_AM_DPX3] = 3,
++  [SPC_AM_DPWORD] = 2, [SPC_AM_IAX] = 3,
++};
++
++static bool spc_is_port(uint16_t adr) { return adr >= 0xf4 && adr <= 0xf7; }
++
++bool spc_might_access_port(Spc* spc) {
++  if (spc->stopped) return false;
++  const uint8_t* ram = spc->apu->ram;
++  const uint16_t pc = spc->pc;
++  /* Fetching the opcode or an operand from the I/O page or the boot ROM
++   * reads a value this peek cannot reproduce: probe those. */
++  if (pc >= 0xf0 && pc <= 0xff) return true;
++  if (spc->apu->romReadable && pc >= 0xffc0) return true;
++  const uint8_t mode = kSpcAddrMode[ram[pc]];
++  const unsigned len = kSpcModeLen[mode];
++  for (unsigned i = 1; i < len; i++) {
++    const uint16_t a = (uint16_t)(pc + i);
++    if (a >= 0xf0 && a <= 0xff) return true;
++    if (spc->apu->romReadable && a >= 0xffc0) return true;
++  }
++  const uint8_t op1 = len > 1 ? ram[(uint16_t)(pc + 1)] : 0;
++  const uint8_t op2 = len > 2 ? ram[(uint16_t)(pc + 2)] : 0;
++  const uint16_t page = (uint16_t)spc->p << 8;
++  const uint16_t abs = (uint16_t)(op1 | (op2 << 8));
++  switch (mode) {
++    case SPC_AM_NONE1: case SPC_AM_NONE2: case SPC_AM_NONE3:
++      return false;
++    case SPC_AM_DP: case SPC_AM_DP3:
++      return spc_is_port((uint16_t)(op1 | page));
++    case SPC_AM_DPX: case SPC_AM_DPX3:
++      return spc_is_port((uint16_t)(((op1 + spc->x) & 0xff) | page));
++    case SPC_AM_DPY:
++      return spc_is_port((uint16_t)(((op1 + spc->y) & 0xff) | page));
++    case SPC_AM_ABS:
++      return spc_is_port(abs);
++    case SPC_AM_ABX:
++      return spc_is_port((uint16_t)(abs + spc->x));
++    case SPC_AM_ABY:
++      return spc_is_port((uint16_t)(abs + spc->y));
++    case SPC_AM_IND:
++      return spc_is_port((uint16_t)(spc->x | page));
++    case SPC_AM_INDIND:
++      return spc_is_port((uint16_t)(spc->x | page)) ||
++             spc_is_port((uint16_t)(spc->y | page));
++    case SPC_AM_IDX: case SPC_AM_IDY: {
++      const uint16_t ptr = mode == SPC_AM_IDX
++          ? (uint16_t)(((op1 + spc->x) & 0xff) | page)
++          : (uint16_t)(op1 | page);
++      const uint16_t ptr2 = (uint16_t)(((ptr + 1) & 0xff) | page);
++      /* Pointer bytes in the I/O page have values the peek cannot know. */
++      if ((ptr >= 0xf0 && ptr <= 0xff) || (ptr2 >= 0xf0 && ptr2 <= 0xff))
++        return true;
++      uint16_t target = (uint16_t)(ram[ptr] | (ram[ptr2] << 8));
++      if (mode == SPC_AM_IDY) target = (uint16_t)(target + spc->y);
++      return spc_is_port(target);
++    }
++    case SPC_AM_DPDP:
++      return spc_is_port((uint16_t)(op1 | page)) ||
++             spc_is_port((uint16_t)(op2 | page));
++    case SPC_AM_DPIMM:  /* operand order: imm, dp */
++      return spc_is_port((uint16_t)(op2 | page));
++    case SPC_AM_ABSBIT:
++      return spc_is_port((uint16_t)(abs & 0x1fff));
++    case SPC_AM_DPWORD:
++      return spc_is_port((uint16_t)(op1 | page)) ||
++             spc_is_port((uint16_t)(((op1 + 1) & 0xff) | page));
++    case SPC_AM_IAX: {
++      const uint16_t a = (uint16_t)(abs + spc->x);
++      return spc_is_port(a) || spc_is_port((uint16_t)(a + 1));
++    }
++  }
++  return true;
++}
++
+ int spc_runOpcode(Spc* spc) {
+   spc->cyclesUsed = 0;
+   spc->busIdx = 0;
+   spc->accessCycle = 0;
+   if(spc->stopped) return 1;
+   spc->opPc = spc->pc;
+-  spc->op = apu_cpuRead(spc->apu, spc->pc);  /* plain memory: spc_hwCycle needs it first */
+-  uint8_t opcode = spc_readOpcode(spc);
++  uint8_t opcode;
++  if (spc_plain_ram(spc, spc->pc)) {
++    /* One fetch instead of peek + readOpcode's second read of the same
++     * byte; busIdx/accessCycle land where spc_read would have put them. */
++    opcode = spc->apu->ram[spc->pc++];
++    spc->op = opcode;
++    spc->accessCycle = spc_hwCycle(spc, spc->busIdx++);
++  } else {
++    spc->op = apu_cpuRead(spc->apu, spc->pc);  /* plain memory: spc_hwCycle needs it first */
++    opcode = spc_readOpcode(spc);
++  }
+   if (s_spc_trace_on < 0)
+     s_spc_trace_on = getenv("SNESRECOMP_SPC_TRACE") ? 1 : 0;
+   if (s_spc_trace_on) {
+diff --git a/runner/src/snes/spc.h b/runner/src/snes/spc.h
+index 551e0ab..ded5bd1 100644
+--- a/runner/src/snes/spc.h
++++ b/runner/src/snes/spc.h
+@@ -51,6 +51,10 @@ int spc_runOpcode(Spc* spc);
+ /* Dry-run the next opcode without side effects: the last cycle (from the
+  * opcode's first) on which it reads or writes $F4-$F7, or -1 if it does not. */
+ int spc_probePortCycle(Spc* spc);
++/* Conservative pre-check for the probe: false only when the next opcode
++ * provably cannot read or write $F4-$F7 (addressing mode + operand bytes +
++ * registers), so the caller can skip the dry run. True means "probe it". */
++bool spc_might_access_port(Spc* spc);
+ void spc_saveload(Spc *spc, SaveLoadInfo *sli);
+ 
+ /* Physical process totals, including speculative/presentation execution. */
+diff --git a/runner/src/snes/apu.c b/runner/src/snes/apu.c
+index f8cabab..4c3e582 100644
+--- a/runner/src/snes/apu.c
++++ b/runner/src/snes/apu.c
+@@ -100,6 +100,24 @@ static int apu_accessCycles(void) {
+ static bool apu_holdOpcode(Apu* apu) {
+   if (!apu->holdActive) return false;
+   if (apu->portClock + 16u <= apu->holdTarget) return false;  /* fits whole */
++  /* Most opcodes cannot touch $F4-$F7 at all; classifying by addressing
++   * mode and operand bytes skips their dry-run probe entirely. The probe
++   * still decides the exact cycle for opcodes that might access a port. */
++  static int s_classify = -1;
++  if (s_classify < 0)
++    s_classify = getenv("SNESRECOMP_NO_SPC_PORT_CLASSIFY") == NULL;
++  if (s_classify && !spc_might_access_port(apu->spc)) {
++    /* SNESRECOMP_SPC_CLASSIFY_CHECK=1: differential validation of the
++     * classifier against the probe it replaces. */
++    static int s_check = -1;
++    if (s_check < 0) s_check = getenv("SNESRECOMP_SPC_CLASSIFY_CHECK") != NULL;
++    if (s_check && spc_probePortCycle(apu->spc) >= 0) {
++      fprintf(stderr, "spc classify false negative at pc=%04X op=%02X\n",
++              apu->spc->pc, apu->ram[apu->spc->pc]);
++      abort();
++    }
++    return false;
++  }
+   int c = spc_probePortCycle(apu->spc);
+   if (c < 0) return false;
+   int bias = s_read_bias > s_write_bias ? s_read_bias : s_write_bias;

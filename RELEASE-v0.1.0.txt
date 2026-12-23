@@ -1,0 +1,26 @@
+BigRunRecomp v0.1.0
+
+Puerto nativo (recompilación estática) de Jaleco Rally Big Run – The Supreme 4WD Challenge – 13e Rallye (Super Famicom, Japón, 1991) para Android, Windows y Linux, mantenido por @Ivanprestef2.
+
+Este repositorio NO contiene el juego: no hay ROM, guardados ni código generado a partir de la ROM. Cada jugador compila con su propia copia legal japonesa (LoROM 1 MiB, sin chip especial ni SRAM, SHA-256 44e1b0434c9ceed6d94f26518955597a3ad91d02d8f4270795360eb80a7f0023) usando COMPILAR-TODO.sh en Linux Mint.
+
+Características
+- Juego completo recorrible SS1–SS9 hasta «Fin.», con menús de patrocinador, equipo, condición, tienda, carga y reparación verificados.
+- Cobertura AOT de 265 raíces / 343 variantes; 16 variantes inseguras quedan interpretadas con respaldo exacto y 0 dispatch misses en las rutas verificadas.
+- Launcher para seleccionar/importar tu copia con verificación por hash y ajustes de pantalla, audio y mando.
+- Controles táctiles Android movibles a pantalla completa, con MENU y EDIT también movibles, tamaño/opacidad ajustables, RESET y layout guardado.
+- Menú en juego por secciones con ESC en PC y MENU en Android: Juego, Controles, Pantalla, Audio, Guardado y FPS.
+- Estados slots 1–4 con confirmación y autoguardado al salir con «seguir donde ibas».
+- Monitor de FPS y log de rendimiento exportable a Descargas en Android.
+- Android immersive a pantalla completa e icono «BR» simple en las tres plataformas.
+- Ruta principal: compilar AOT con tu copia para rendimiento completo. Rutas secundarias sin código (dist) y setup PC para repartir sin código del juego.
+
+Límites honestos
+- Solo la copia japonesa indicada; sin ROM no hay juego.
+- Sin aumento de resolución ni widescreen: imagen fiel 4:3 para no romper el juego.
+- La variante sin código se puede repartir, pero rinde menos que compilar AOT con tu copia.
+- El APK generado por el script se firma en debug para pruebas; los ZIP AOT de dist/ llevan código generado desde tu copia y no se reparten. Lo publicable es el código fuente sin ROM y, si se quiere, los ZIP sin código.
+- Probado compilando en Linux Mint las tres plataformas, PC perfecto en 60 Hz y Android sin las bajadas tras pausa/mapa; otros dispositivos pueden variar.
+
+Créditos y transparencia
+Mantenimiento y publicación: Ivanprestef2. Framework SNESRecomp y launcher recomp-ui de sus respectivos autores. Gran parte del código, parches, cobertura y documentación fueron desarrollados con ayuda de Muse (asistente de IA de Meta), bajo dirección y pruebas de Ivanprestef2.

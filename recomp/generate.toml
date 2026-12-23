@@ -1,0 +1,10 @@
+schema = 1
+identity_file = "rom_identity.txt"
+# Perfiles de cobertura (solo direcciones/hashes, sin datos de la ROM):
+# promueven las funciones ejercitadas a codigo AOT al regenerar.
+# ruta3-* = juego completo SS1-SS9+final (240000f, pokes guest documentados
+# en docs/VERIFICATION.md) + shop/carry/repair; ruta2-* = barrido 2026-12-22
+# conduccion variada/choques, ruta larga a GOAL/TIME OVER) capturado
+# del build de 143 raices; fase1/ruta-* quedan historicos para no encoger.
+profiles = ["profiles/ruta3-completo.json", "profiles/ruta3-completo.jsonl", "profiles/ruta3-shop.json", "profiles/ruta3-shop.jsonl", "profiles/ruta3-carry.json", "profiles/ruta3-carry.jsonl", "profiles/ruta3-repair.json", "profiles/ruta3-repair.jsonl"]
+historical_profiles = ["profiles/ruta2-attract.json", "profiles/ruta2-menus-alt.json", "profiles/ruta2-drive-var.json", "profiles/ruta2-drive-crash.json", "profiles/ruta2-goal.json", "profiles/fase1-cobertura.json", "profiles/ruta-drive3.json", "profiles/ruta-sweep.json"]

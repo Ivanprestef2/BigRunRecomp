@@ -1,0 +1,78 @@
+diff --git a/src/common/launcher_platform_sdl3.c b/src/common/launcher_platform_sdl3.c
+index 0136e8c..10bc6ea 100644
+--- a/src/common/launcher_platform_sdl3.c
++++ b/src/common/launcher_platform_sdl3.c
+@@ -156,9 +156,20 @@ static void fit_window_to_display(LauncherPlatform* p, int logical_w, int logica
+ }
+ 
+ static void set_gl_attributes(void) {
++#if defined(__ANDROID__) || defined(LNG_GLES2)
++    /* Android has no desktop GL: requesting a 3.3 core context there makes
++     * SDL_GL_CreateContext fail, the launcher reports UNAVAILABLE and the
++     * host falls through to a console ROM resolver that cannot run on a
++     * phone -- black screen, silent exit. The ImGui backend is already
++     * built for GLES2 (LNG_GLES2, "#version 100") on Android. */
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
++#else
+     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
++#endif
+     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
+ }
+@@ -201,6 +212,9 @@ bool launcher_platform_open(LauncherPlatform* p, const char* title,
+     launcher_boot_timing_mark("rui:platform_open:begin");
+ 
+     SDL_SetMainReady();   // we built with SDL_MAIN_HANDLED (real main() is entry)
++#if defined(__ANDROID__)
++    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
++#endif
+     SDL_SetHint("SDL_JOYSTICK_HIDAPI_PS5", "1");
+     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_SENSOR)) {
+         fprintf(stderr, "[launcher] SDL_Init failed: %s\n", SDL_GetError());
+@@ -221,6 +235,9 @@ bool launcher_platform_open(LauncherPlatform* p, const char* title,
+     // the live-resize requirement.
+     SDL_WindowFlags flags =
+         SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
++#if defined(__ANDROID__)
++    flags |= SDL_WINDOW_FULLSCREEN | SDL_WINDOW_BORDERLESS;
++#endif
+     /* Automated launcher checks (LNG_SCRIPT + LNG_TEST_HIDDEN, as on SDL2)
+      * must not steal the user's desktop/focus. */
+     if (s_hidden_window || (getenv("LNG_SCRIPT") && getenv("LNG_TEST_HIDDEN"))) flags |= SDL_WINDOW_HIDDEN;
+@@ -257,7 +274,14 @@ bool launcher_platform_open(LauncherPlatform* p, const char* title,
+     // narrow one-column breakpoint on a 150% desktop — so this asks for the
+     // pixels the requested logical size really needs, and keeps the result
+     // reachable on displays that cannot show them all.
++#if defined(__ANDROID__)
++    /* Fullscreen surface is owned by Android; desktop fit/maximize logic
++     * must not resize it. Metrics still refresh for layout scaling. */
++    (void)logical_w; (void)logical_h;
++    launcher_platform_refresh_metrics(p);
++#else
+     if (!(flags & SDL_WINDOW_HIDDEN)) fit_window_to_display(p, logical_w, logical_h);
++#endif
+     launcher_boot_timing_mark("rui:platform_open:window+gl_ready");
+     return true;
+ }
+@@ -298,6 +322,17 @@ void launcher_platform_refresh_metrics(LauncherPlatform* p) {
+ 
+     s = SDL_GetWindowDisplayScale(p->window);
+     if (s <= 0.0f) s = 1.0f;
++#if defined(__ANDROID__)
++    /* Keep the minimum launcher layout reachable on a landscape phone:
++     * physical DPI would otherwise leave only ~250 logical rows. */
++    if (p->pixel_w > 0 && p->pixel_h > 0 && p->pixel_w == win_w && p->pixel_h == win_h) {
++        float fit_w = (float)p->pixel_w / 820.0f;
++        float fit_h = (float)p->pixel_h / 600.0f;
++        float fit = fit_w < fit_h ? fit_w : fit_h;
++        if (fit < 1.0f) fit = 1.0f;
++        if (s > fit) s = fit;
++    }
++#endif
+     forced = forced_display_scale();
+     if (forced > 0.0f) s = forced;
+ 

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=BigRunRecomp
+Comment=Big Run native recompilation (bring your own copy)
+Exec=BigRunSNESRecomp
+Icon=bigrun-icon-256
+Terminal=false
+Categories=Game;

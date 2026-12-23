@@ -1,0 +1,13 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Big Run",
+  "system": "SNES",
+  "type": "recomp",
+  "toolchain": "snesrecomp",
+  "status": "exploring",
+  "project": "BigRunSNESRecomp",
+  "original": {
+    "region": "JPN",
+    "sha1": "d79896f4ad042961a6b0111cee2f6e425c253059"
+  }
+}

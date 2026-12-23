@@ -1,0 +1,292 @@
+diff --git a/runner/src/snes/interp_bridge.c b/runner/src/snes/interp_bridge.c
+index d6a147f..e17a257 100644
+--- a/runner/src/snes/interp_bridge.c
++++ b/runner/src/snes/interp_bridge.c
+@@ -3274,6 +3274,243 @@ static int _interp_run_core(CpuState *cpu, uint32_t entry_pc24,
+             }
+         }
+         const uint8_t  op = bridge_bus_read(cpu, pc_before);
++        /* --- RDNMI vblank-wait replay ---
++         * The canonical wait `LDA $4210 / BPL -5` (and its SEP #$20 and
++         * REP #$20 / INC abs / SEP #$20 counter forms) is a pure poll of
++         * the RDNMI latch: while the latch is clear every iteration reads
++         * the same value, writes nothing but the optional counter, and
++         * only time passes. Interpreted, a frame of it is thousands of
++         * opcodes with a beam sync each; the quiescent detector cannot
++         * yield it in a nested (non-scheduler) frame, where the host is
++         * below this stack and cannot deliver the NMI the loop waits for.
++         * Replay the cycle step by step at its measured bus costs --
++         * the declared-idle-poll machinery (docs/IDLE_POLL.md) applied
++         * to a pattern instead of a declared PC -- stopping exactly
++         * where interpreting would: the master deadline, a latched IRQ
++         * (auto-quiescent runs only, as the interpreted check is), the
++         * step cap, or the iteration whose LDA would first sample the
++         * set latch, which then runs interpreted and exits the loop.
++         * Beam syncs at the same beam-event points the idle replay
++         * uses, so HDMA, the IRQ comparator, auto-joypad and the PPU
++         * line state walk the same span; APU pending time is charged
++         * per step and flushed at the same threshold. The BMI form is
++         * not replayed: its first read clears the latch, so it exits
++         * within two iterations. SNESRECOMP_NO_RDNMI_FF=1 disables. */
++        if ((op == 0xAD || op == 0xE2 || op == 0xC2) && !trace &&
++            !s_pre_opcode_hook_count && !g_tier2_capture_active &&
++            (auto_quiescent || !yield_pc) && g_snes && !in.e &&
++            !interp816_operand_override_active()) {
++            static int s_rdnmi_ff = -1;
++            if (s_rdnmi_ff < 0) {
++                const char *_e = getenv("SNESRECOMP_NO_RDNMI_FF");
++                s_rdnmi_ff = (_e && _e[0] && _e[0] != '0') ? 0 : 1;
++            }
++            /* Cycle steps: kind 0 plain, 1 LDA $4210, 2 INC counter. */
++            struct RdnmiFfStep { uint32_t pc; uint8_t cyc, kind, open_bus;
++                     uint32_t master;
++                     /* Bus-cycle ends for s_last_insn, so an HDMA request
++                      * inside a replayed step is placed by the edge hook
++                      * exactly as it is for the interpreted step. */
++                     uint8_t n_cyc, cyc_read[8]; uint16_t cyc_end[8]; } ff[5];
++            int ff_n = 0, ff_entry = -1;
++            uint16_t ff_ctr = 0;
++            const uint32_t bank = pc_before & 0xFF0000u;
++            uint8_t b[16];
++            int have = s_rdnmi_ff && (in.db < 0x40u || (in.db >= 0x80u && in.db < 0xC0u)) &&
++                !(g_snes->cart && (g_snes->cart->superfx || g_snes->cart->cx4 ||
++                                   g_snes->cart->sa1)) &&
++                !(g_snes->dma && g_snes->dma->dmaBusy);
++            for (int i = 0; have && i < 16; i++)
++                have = bridge_code_byte(bank | (uint16_t)(pc_before + i), &b[i]);
++            if (have && op == 0xAD && in.mf && b[1] == 0x10 && b[2] == 0x42 &&
++                b[3] == 0x10 && b[4] == 0xFB) {
++                ff_n = 2; ff_entry = 0;
++                ff[0] = (struct RdnmiFfStep){ .pc = pc_before, .cyc = 4, .kind = 1, .open_bus = 0x42 };
++                ff[1] = (struct RdnmiFfStep){ .pc = bank | (uint16_t)(pc_before + 3), .cyc = 3, .kind = 0, .open_bus = 0xFB };
++            } else if (have && op == 0xE2 && b[1] == 0x20 && b[2] == 0xAD &&
++                       b[3] == 0x10 && b[4] == 0x42 && b[5] == 0x10 && b[6] == 0xF9) {
++                ff_n = 3; ff_entry = 0;
++                ff[0] = (struct RdnmiFfStep){ .pc = pc_before, .cyc = 3, .kind = 0, .open_bus = 0x20 };
++                ff[1] = (struct RdnmiFfStep){ .pc = bank | (uint16_t)(pc_before + 2), .cyc = 4, .kind = 1, .open_bus = 0x42 };
++                ff[2] = (struct RdnmiFfStep){ .pc = bank | (uint16_t)(pc_before + 5), .cyc = 3, .kind = 0, .open_bus = 0xF9 };
++            } else if (have && op == 0xC2 && b[1] == 0x20 && b[2] == 0xEE &&
++                       b[5] == 0xE2 && b[6] == 0x20 && b[7] == 0xAD &&
++                       b[8] == 0x10 && b[9] == 0x42 && b[10] == 0x10 && b[11] == 0xF4) {
++                ff_ctr = (uint16_t)(b[3] | (b[4] << 8));
++                if (ff_ctr < 0x1FFFu) {
++                    ff_n = 5; ff_entry = 0;
++                    ff[0] = (struct RdnmiFfStep){ .pc = pc_before, .cyc = 3, .kind = 0, .open_bus = 0x20 };
++                    ff[1] = (struct RdnmiFfStep){ .pc = bank | (uint16_t)(pc_before + 2), .cyc = 8, .kind = 2, .open_bus = 0 };
++                    ff[2] = (struct RdnmiFfStep){ .pc = bank | (uint16_t)(pc_before + 5), .cyc = 3, .kind = 0, .open_bus = 0x20 };
++                    ff[3] = (struct RdnmiFfStep){ .pc = bank | (uint16_t)(pc_before + 7), .cyc = 4, .kind = 1, .open_bus = 0x42 };
++                    ff[4] = (struct RdnmiFfStep){ .pc = bank | (uint16_t)(pc_before + 10), .cyc = 3, .kind = 0, .open_bus = 0xF4 };
++                }
++            }
++            if (ff_n) {
++                /* Per-step master clocks from the bus speeds the
++                 * interpreter charges: fetches/operands at the code
++                 * region's speed, the $4210 read at its region speed,
++                 * the counter's WRAM accesses slow, internal cycles 6. */
++                for (int i = 0; i < ff_n; i++) {
++                    const uint32_t p = ff[i].pc;
++                    const unsigned s0 = bridge_region_speed(p);
++                    const unsigned s1 = bridge_region_speed(bank | (uint16_t)(p + 1));
++                    unsigned ends[8]; int n = 0; unsigned acc = 0;
++                    acc += s0; ends[n++] = acc;
++                    acc += s1; ends[n++] = acc;
++                    if (ff[i].kind == 1) {
++                        acc += bridge_region_speed(bank | (uint16_t)(p + 2));
++                        ends[n++] = acc;
++                        acc += bridge_region_speed(((uint32_t)in.db << 16) | 0x4210u);
++                        ends[n++] = acc;
++                    } else if (ff[i].kind == 2) {
++                        const unsigned w =
++                            bridge_region_speed(((uint32_t)in.db << 16) | ff_ctr);
++                        acc += bridge_region_speed(bank | (uint16_t)(p + 2));
++                        ends[n++] = acc;
++                        acc += w; ends[n++] = acc;   /* read low */
++                        acc += w; ends[n++] = acc;   /* read high */
++                        acc += 6u; ends[n++] = acc;  /* internal */
++                        acc += w; ends[n++] = acc;   /* write high */
++                        acc += w; ends[n++] = acc;   /* write low */
++                    } else {
++                        acc += 6u; ends[n++] = acc;  /* internal */
++                    }
++                    ff[i].n_cyc = (uint8_t)n;
++                    ff[i].master = ends[n - 1];
++                    for (int j = 0; j < n; j++) {
++                        ff[i].cyc_end[j] = (uint16_t)ends[j];
++                        /* Reads: every cycle but the internal one and
++                         * the counter's two writes. */
++                        ff[i].cyc_read[j] = !(ff[i].kind == 2 && j >= 5) &&
++                                            !(ff[i].kind != 1 && j == n - 1);
++                    }
++                }
++                /* The beam where the LDA read would sample it. A set
++                 * latch means this iteration exits the loop: interpret
++                 * it. The latch clock bounds the replay; HDMA/refresh
++                 * charges can push the CPU clock past it while the beam
++                 * is still short of it, and the interpreted LDA that
++                 * then runs syncs the beam the rest of the way. */
++                snes_sync_master_clock(g_snes, cpu->master_cycles);
++                if (!g_snes->rdnmiPending && !g_snes->inNmi) {
++                    uint32_t to_latch = snes_master_clocks_until_line(g_snes, 225u);
++                    if (!to_latch)
++                        to_latch = snes_master_clocks_until_line(g_snes, 224u) + 1364u;
++                    const uint64_t latch = g_snes->beamMasterLast + to_latch;
++                    const int apu_pending =
++                        rtl_apu_extended_frame_timing() ||
++                        !interp_bridge_use_absolute_apu_timeline(
++                            rtl_apu_frame_timeline_active(),
++                            cart_has_sa1(g_snes->cart), false);
++                    uint64_t beam_event = idle_beam_event(g_snes);
++                    long replayed = 0;
++                    int idx = ff_entry, first = 1, capped = 0;
++                    uint32_t stop_pc = ff[idx].pc;
++                    int stop_site = 0; /* 0 continue, 1 deadline, 2 irq */
++                    for (;;) {
++                        const int cur = idx;
++                        stop_pc = ff[cur].pc;
++                        if (!first) {
++                            if (steps + replayed >= step_cap) { capped = 1; break; }
++                            if (auto_quiescent && s_lle_master_deadline &&
++                                cpu->master_cycles >= s_lle_master_deadline) {
++                                stop_site = 1; break;
++                            }
++                            if (auto_quiescent && !in.i && g_snes->inIrq) {
++                                stop_site = 2; break;
++                            }
++                        }
++                        if (ff[cur].kind == 1 && cpu->master_cycles >= latch)
++                            break; /* the exit iteration runs interpreted */
++                        first = 0;
++                        g_interp_bridge_steps++;
++                        replayed++;
++                        s_last_insn.valid = true;
++                        s_last_insn.start = cpu->master_cycles;
++                        s_last_insn.next_pc = ff[(cur + 1) % ff_n].pc;
++                        s_last_insn.n = ff[cur].n_cyc;
++                        for (int j = 0; j < ff[cur].n_cyc; j++) {
++                            s_last_insn.cycles[j].end = ff[cur].cyc_end[j];
++                            s_last_insn.cycles[j].speed = (uint8_t)(
++                                ff[cur].cyc_end[j] -
++                                (j ? ff[cur].cyc_end[j - 1] : 0));
++                            s_last_insn.cycles[j].read = ff[cur].cyc_read[j];
++                        }
++                        BRIDGE_CHARGE_REPLAYED(cpu, ff[cur].cyc);
++                        cpu->master_cycles += ff[cur].master;
++                        snes_refresh_charge();
++                        cpu->open_bus = ff[cur].open_bus;
++                        if (ff[cur].kind == 1) {
++                            in.a = (uint16_t)((in.a & 0xFF00u) | 0x42u);
++                            in.n = 0; in.z = 0;
++                            s_interp_volatile_read_epoch++;
++                        } else if (ff[cur].kind == 2) {
++                            uint16_t v = (uint16_t)((cpu->ram[ff_ctr] |
++                                (cpu->ram[ff_ctr + 1] << 8)) + 1u);
++                            cpu->ram[ff_ctr] = (uint8_t)v;
++                            cpu->ram[ff_ctr + 1] = (uint8_t)(v >> 8);
++                            cpu->open_bus = (uint8_t)v;
++                            g_interp_bridge_write_epoch += 2;
++                            s_interp_continuous_read_epoch += 2;
++                            s_interp_idle_live_epoch += 2;
++                            s_interp_dynamic_progress_epoch++;
++                        } else if (ff_n == 5 && cur == 0) {
++                            in.mf = 0;
++                        } else if (ff_n > 2 && cur == ff_n - 3) {
++                            in.mf = 1; /* the SEP #$20 before the LDA */
++                        }
++                        if (cpu->master_cycles >= beam_event) {
++                            cpu->coprocessor_master_cycles = cpu->master_cycles;
++                            snes_sync_master_clock(g_snes, cpu->master_cycles);
++                            beam_event = idle_beam_event(g_snes);
++                        }
++                        if (apu_pending) {
++                            s_apu_pending_master += ff[cur].master;
++                            if (s_apu_pending_master >= bridge_bounce_flush_thresh()) {
++                                cpu->coprocessor_master_cycles = cpu->master_cycles;
++                                snes_sync_master_clock(g_snes, cpu->master_cycles);
++                                bridge_apu_flush(cpu);
++                            }
++                        }
++                        idx = (idx + 1) % ff_n;
++                    }
++                    if (replayed) {
++                        cpu->coprocessor_master_cycles = cpu->master_cycles;
++                        snes_sync_master_clock(g_snes, cpu->master_cycles);
++                        if (g_snes->cart)
++                            cart_sync_coprocessors(g_snes->cart, cpu->master_cycles);
++                        /* The detector's ring holds pre-replay states;
++                         * the same architectural state at the loop head
++                         * must not read as a quiescent cycle now that
++                         * time has passed. */
++                        memset(qbucket, 0, sizeof qbucket);
++                        memset(qslot_bucket, 0xFF, sizeof qslot_bucket);
++                        memset(poll_heads, 0, sizeof poll_heads);
++                        in.k = (uint8_t)(stop_pc >> 16);
++                        in.pc = (uint16_t)stop_pc;
++                        edge_from = ff[(idx + ff_n - 1) % ff_n].pc;
++                        edge_expect = stop_pc;
++                        if (capped) {
++                            steps = step_cap;
++                            sync_interp_to_cpu(&in, cpu);
++                            goto idle_replay_step_cap;
++                        }
++                        if (stop_site) {
++                            lle_resume_set(stop_pc,
++                                stop_site == 1 ? INTERP_RESUME_SITE_DEADLINE
++                                               : INTERP_RESUME_SITE_IRQ_PENDING,
++                                in.sp);
++                            sync_interp_to_cpu(&in, cpu);
++                            bridge_apu_flush(cpu);
++                            return 1;
++                        }
++                        steps += replayed - 1; /* the for loop adds one */
++                        continue;
++                    }
++                }
++            }
++        }
+ #ifdef SNESRECOMP_INTERP_PROFILE
+         if ((steps & 8191u) == 0) {
+             static clock_t _rl_last = 0;
+diff --git a/runner/src/snes/interp816.c b/runner/src/snes/interp816.c
+index 40216ce..ebf8235 100644
+--- a/runner/src/snes/interp816.c
++++ b/runner/src/snes/interp816.c
+@@ -72,6 +72,7 @@ void interp816_set_operand_override(Interp816OperandOverride fn) {
+   s_operand_override = fn;
+   s_imm.cpu = NULL;
+ }
++bool interp816_operand_override_active(void) { return s_operand_override != NULL; }
+ 
+ static uint8_t interp816_read(Interp816* cpu, uint32_t adr) {
+   if(s_imm.cpu == cpu) {
+diff --git a/runner/src/snes/interp816.h b/runner/src/snes/interp816.h
+index d119e0f..414b421 100644
+--- a/runner/src/snes/interp816.h
++++ b/runner/src/snes/interp816.h
+@@ -91,6 +91,7 @@ int      interp816_runOpcode(Interp816 *cpu);   /* runs one opcode; returns cycl
+  * given the instruction at pc24 another operand (runner/src/mod_operand.c). */
+ typedef bool (*Interp816OperandOverride)(uint32_t pc24, uint16_t *value);
+ void     interp816_set_operand_override(Interp816OperandOverride fn);
++bool     interp816_operand_override_active(void);
+ uint8_t  interp816_getFlags(Interp816 *cpu);
+ void     interp816_setFlags(Interp816 *cpu, uint8_t val);
+ void     interp816_saveload(Interp816 *cpu, SaveLoadInfo *sli);
+diff --git a/tests/interp816/bridge_test.c b/tests/interp816/bridge_test.c
+index 0152b15..69decfc 100644
+--- a/tests/interp816/bridge_test.c
++++ b/tests/interp816/bridge_test.c
+@@ -289,6 +289,15 @@ void snes_sync_master_clock(Snes *snes, uint64_t master_clock) {
+ void snes_sync_master_clock_parked(Snes *snes, uint64_t master_clock) {
+     snes_sync_master_clock(snes, master_clock);
+ }
++/* RDNMI wait replay bounds itself by the clocks to line 225 (snes.c);
++ * this fixture's beam is a plain 1364-clock line counter. */
++uint32_t snes_master_clocks_until_line(const Snes *snes, uint32_t line) {
++    if (!snes || line >= 262u) return 0;
++    if (snes->vPos == line && snes->hPos == 0u) return 0;
++    uint32_t lines = (line > snes->vPos) ? (line - snes->vPos)
++                                         : (262u - snes->vPos + line);
++    return lines * 1364u - snes->hPos;
++}
+ void cart_sync_coprocessors(Cart *cart, uint64_t master_clock) {
+     (void)cart; (void)master_clock;
+ }

@@ -1,0 +1,19 @@
+diff --git a/runner/src/desktop/host_main.c b/runner/src/desktop/host_main.c
+index c85ab5cf..c0bc92f7 100644
+--- a/runner/src/desktop/host_main.c
++++ b/runner/src/desktop/host_main.c
+@@ -660,6 +660,14 @@ static bool PresentationDecoupled(void) { return WantedPresentationHz(0) > 0; }
+  * on both clocks can otherwise stretch a game frame across two refreshes.
+  * Keep the saved Off/On/Adaptive choice for a matching display. */
+ static int VSyncInterval(void) {
++#if defined(__ANDROID__)
++  /* BigRunRecomp: sin doble pacing en Android. El host ya pacea el
++   * guest con su timer; si el presentador SDL/GLES ademas espera el
++   * vsync del panel, perder un refresco cuesta uno o dos enteros y
++   * el juego cae 60->30->15 en camara lenta (audio incluido). En PC
++   * OpenGL no se observa. Intervalo 0: manda el timer. */
++  return 0;
++#endif
+   if (PresentationDecoupled() || g_config.disable_frame_delay || g_turbo) return 0;
+   double refresh = DisplayRefresh();
+   if (refresh > 0 && fabs(refresh - g_simulation_hz) > 1.5) return 0;

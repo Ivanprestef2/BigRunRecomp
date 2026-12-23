@@ -1,0 +1,93 @@
+diff --git a/runner/src/desktop/host_main.c b/runner/src/desktop/host_main.c
+index 4e72886..44b3533 100644
+--- a/runner/src/desktop/host_main.c
++++ b/runner/src/desktop/host_main.c
+@@ -3169,6 +3169,14 @@ static void HostWaitForAudioProducer(void) {
+       g_audio_consumer_stalled = false;
+       return;
+     }
++#if defined(__ANDROID__)
++    /* BigRunRecomp Android: el productor de audio NUNCA bloquea al
++     * guest. Esperar al consumidor convertia cualquier pico de
++     * presentacion en camara lenta de juego+audio. El colchon de
++     * entrega absorbe; solo el backlog viejo (>256 ms, abajo) se
++     * descarta. En PC se conserva la espera (va perfecto). */
++    if (queued <= HOST_AUDIO_HIGH_WATER * 2u) return;
++#endif
+     if (queued > HOST_AUDIO_HIGH_WATER * 2u) {
+       /* BigRunRecomp (Android y PC): en pantallas de carga/mapa el
+        * guest corre por encima de tiempo real y llena la cola;
+@@ -6016,6 +6024,29 @@ error_reading:;
+      * gets re-presented between simulated frames from the captured field;
+      * everyone else presents once per simulated frame. */
+     bool paced_realtime = !prepare_frame && !g_turbo && !g_config.disable_frame_delay && !capture_mode;
++    /* BigRunRecomp Android: desacople logica/audio de presentacion.
++     * Sin estado: cada frame se juzga por su retraso al despachar.
++     * Si llega tarde (>1/4 de periodo) pero la deuda es recuperable
++     * (<250 ms), este frame es solo logica: sin raster, sin captura
++     * y sin presentar; la deuda se conserva para que los siguientes
++     * frames de logica recuperen el ritmo real en vez de desplazar
++     * la fase y quedar en camara lenta permanente. Presentar menos
++     * frames, nunca ralentizar guest ni bajar el tono del audio.
++     * SNESRECOMP_DECOUPLE_PRESENT=1 lo fuerza en PC (pruebas VM). */
++    static int decouple_env = -1;
++    if (decouple_env < 0) {
++      const char *e = HostGetenv("DECOUPLE_PRESENT");
++      decouple_env = e && atoi(e) != 0;
++    }
++#if defined(__ANDROID__)
++    const bool decouple_present = paced_realtime;
++#else
++    const bool decouple_present = paced_realtime && decouple_env;
++#endif
++    const double frame_lateness =
++        MonotonicSeconds() - video_clock.next_simulation;
++    const bool logic_only_frame = decouple_present &&
++        frame_lateness > 0.25 / g_simulation_hz && frame_lateness < 0.25;
+     bool paced_custom = PresentationDecoupled() && paced_realtime;
+     double video_now = MonotonicSeconds();
+     if (video_now >= next_display_check) {
+@@ -6212,6 +6243,7 @@ error_reading:;
+     } else {
+       PushExtraSeats(frameCtr + 1);
+     }
++    if (logic_only_frame) g_snes->disableRender = true;
+     if (game->before_run_frame) game->before_run_frame();
+     /* Turbo keeps only the newest PCM that fits the delivery cushion, so its
+      * backlog never becomes latency once it ends. */
+@@ -6282,7 +6314,7 @@ error_reading:;
+         g_snes->disableRender = true;
+       }
+     } else {
+-      g_snes->disableRender = false;
++      g_snes->disableRender = logic_only_frame;
+     }
+     snes_osd_set_turbo(g_turbo);
+ 
+@@ -6291,7 +6323,7 @@ error_reading:;
+      * rewound. Doing it again here would redraw from the rewound state and
+      * throw the speculation away -- which is precisely what made the feature
+      * inert. */
+-    if (!runahead_captured)
++    if (!runahead_captured && !logic_only_frame)
+       CaptureSimulationFrame(frameCtr);
+ #if SNESRECOMP_STANDARD_REVIEW
+     if (prepare_frame) {
+@@ -6310,14 +6342,15 @@ error_reading:;
+     ProfileEnd(kProfileTrace, profile_start);
+     RecordFrameTiming(runahead_captured);
+     if (paced_realtime) {
+-      bool keep_debt = game->keep_pacing_debt && game->keep_pacing_debt();
++      bool keep_debt = (game->keep_pacing_debt && game->keep_pacing_debt()) ||
++          (decouple_present && frame_lateness > 0 && frame_lateness < 0.25);
+       snes_host_clock_simulation_done_from_start(&video_clock, guest_start,
+                                       MonotonicSeconds(), keep_debt,
+                                       RtlLastFramePeriods());
+     }
+     else
+       snes_host_clock_reset(&video_clock, MonotonicSeconds(), g_simulation_hz, presentation_hz);
+-    if (!g_snes->disableRender &&
++    if (!logic_only_frame && !g_snes->disableRender &&
+         (!paced_custom || snes_host_clock_presentation_due(&video_clock, MonotonicSeconds()) ||
+          (run_frames && frameCtr >= run_frames))) {
+       double presented_at = MonotonicSeconds();

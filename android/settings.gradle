@@ -1,0 +1,2 @@
+rootProject.name = 'BigRunRecomp'
+include ':app'

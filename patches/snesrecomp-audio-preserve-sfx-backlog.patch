@@ -1,0 +1,51 @@
+--- a/runner/src/common_rtl.c
++++ b/runner/src/common_rtl.c
+@@ -2832,8 +2832,10 @@
+ #define RTL_AUDIO_NATIVE_RATE 32040.0
+ /* Startup/refill cushion: four 534-native frames (~67 ms). */
+ #define RTL_AUDIO_TARGET_MS (2136.0 * 1000.0 / RTL_AUDIO_NATIVE_RATE)
+-/* Holds a full DSP FIFO (8192 natives, 256 ms) without an overflow drop. */
+-#define RTL_AUDIO_RING_MS 320.0
++/* BigRunRecomp v19: capacidad doble (640 ms) para absorber rafagas de
++ * recuperacion Android sin overflow que se coma efectos cortos; el
++ * objetivo de llenado no cambia, asi que la latencia normal tampoco. */
++#define RTL_AUDIO_RING_MS 640.0
+ /* A stall that outlasted the bounded concealment and drained the bridge
+  * restarts it behind a full cushion, instead of playing each new frame as it
+  * arrives and starving again between frames. */
+--- a/runner/src/desktop/host_main.c
++++ b/runner/src/desktop/host_main.c
+@@ -3170,19 +3170,24 @@
+       return;
+     }
+-#if defined(__ANDROID__)
+-    /* BigRunRecomp Android: el productor de audio NUNCA bloquea al
+-     * guest. Esperar al consumidor convertia cualquier pico de
+-     * presentacion en camara lenta de juego+audio. El colchon de
+-     * entrega absorbe; solo el backlog viejo (>256 ms, abajo) se
+-     * descarta. En PC se conserva la espera (va perfecto). */
++    /* BigRunRecomp (Android y PC, v20): el productor de audio no
++     * bloquea al guest de forma sostenida (eso era la camara lenta en
++     * Android; en PC la espera larga tambien podia frenar el ritmo y
++     * perder efectos cortos de menu al descartar backlog). Antes del
++     * descarte se da al consumidor una espera acotada de 12 ms para
++     * drenar, y el descarte queda solo para backlog extremo
++     * (>512 ms, abajo). */
+     if (queued <= HOST_AUDIO_HIGH_WATER * 2u) return;
++    if (queued <= HOST_AUDIO_HIGH_WATER * 4u) {
++      if ((uint32_t)((uint32_t)SDL_GetTicks() - start) >= 12u) return;
++      SDL_Delay(1);
++      continue;
++    }
+-#endif
+-    if (queued > HOST_AUDIO_HIGH_WATER * 2u) {
++    if (queued > HOST_AUDIO_HIGH_WATER * 4u) {
+       /* BigRunRecomp (Android y PC): en pantallas de carga/mapa el
+        * guest corre por encima de tiempo real y llena la cola;
+        * esperar al consumidor aqui frenaba el guest despues de la
+        * carga y los bajones se repetian (en PC poco potentes igual).
+-       * Backlog >256 ms = audio viejo: se descarta y la entrega
++       * Backlog >512 ms = audio viejo: se descarta y la entrega
+        * rearranca con su colchon, sin tocar el ritmo guest. */
+       ResetAudioTimeline();
+       g_audio_consumer_stalled = false;

@@ -1,0 +1,26 @@
+# ROM identity for Big Run — the single source of truth.
+#
+# Read by three consumers, so a revision change is made once, here:
+#   - the build   (CMake generates snesrecomp_rom_identity.h from this file)
+#   - tools/regen.sh
+#   - .github/workflows/release.yml
+#
+# Format is `key = value`, one per line; `#` starts a comment. Values may be
+# quoted. Leaving a digest empty means the build cannot verify a ROM it is
+# handed — it will say so rather than accept it.
+
+display_name    = Big Run
+rom_file        = Jaleco_Rally_Big_Run_-_The_Supreme_4WD_Challenge__Japan__0_oa7c.sfc
+# Every digest of the bare image (copier header stripped), so the Retro
+# catalog can take a submission's identity from this file rather than ask
+# the submitter to hash the ROM again. The build verifies on crc32/sha256.
+expected_crc32  = c157978c
+expected_md5    = dfe85cf6edfa7cc5ef63020d45775e81
+expected_sha1   = d79896f4ad042961a6b0111cee2f6e425c253059
+expected_sha256 = 44e1b0434c9ceed6d94f26518955597a3ad91d02d8f4270795360eb80a7f0023
+rom_size        = 1048576
+mapping         = lorom
+region          = JPN
+# What a mod package's [[target]] game_id must name to apply to this title
+# (snesrecomp/docs/MOD_PACKAGES.md). Stable across revisions on purpose.
+game_id         = bigrun-jpn

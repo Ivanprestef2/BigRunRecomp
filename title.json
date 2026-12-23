@@ -1,0 +1,18 @@
+{
+  "executable": "BigRunSNESRecomp",
+  "name": "Big Run",
+  "players": 1,
+  "identity": "rom_identity.txt",
+  "mods": "mods/preloaded",
+  "widescreen": false,
+  "netplay": false,
+  "cfg_dir": "recomp",
+  "android": {
+    "project": "android",
+    "application_id": "org.bigrunrecomp.app",
+    "abi": "arm64-v8a",
+    "min_sdk": 28,
+    "compile_sdk": 35,
+    "signing_prefix": "BIGRUN_ANDROID"
+  }
+}
